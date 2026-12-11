@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="fa">
+<head>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1f2937">
+<link rel="icon" href="icon.svg">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Stock Count</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Tahoma,system-ui,sans-serif;background:#f3f4f6;color:#111;font-size:15px}
+  header{background:#1f2937;color:#fff;padding:8px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+  header .sel{flex:1;min-width:90px;padding:8px;border-radius:6px;border:0;font-size:16px;direction:ltr;background:#fff}
+  header input{flex:1;min-width:120px;padding:8px;border-radius:6px;border:0;font-size:16px;direction:ltr;text-align:center}
+  .pill{background:#374151;border-radius:12px;padding:3px 9px;font-size:13px;white-space:nowrap}
+  .pill.warn{background:#b45309;color:#fff}
+  #cam{position:relative;background:#000;height:34vh;overflow:hidden}
+  #video{width:100%;height:100%;object-fit:cover;display:block}
+  #guide{position:absolute;left:6%;right:6%;top:40%;height:20%;border:3px solid #22c55e;border-radius:8px;box-shadow:0 0 0 9999px rgba(0,0,0,.35)}
+  #guide.hit{border-color:#facc15}
+  #camStatus{position:absolute;bottom:6px;left:0;right:0;text-align:center;color:#fff;font-size:13px;text-shadow:0 1px 2px #000}
+  #camBtns{position:absolute;top:6px;left:6px;display:flex;gap:6px}
+  #camBtns button{background:rgba(0,0,0,.55);color:#fff;border:1px solid #fff5;border-radius:6px;padding:6px 9px;font-size:13px}
+  #photoBar{padding:10px 8px 0}
+  #photoBtn{width:100%;font-size:20px;padding:16px;border-radius:12px;border:0;background:#2563eb;color:#fff;font-family:inherit}
+  #photoBtn:disabled{background:#93c5fd}
+  #photoStatus{text-align:center;color:#374151;font-size:13px;margin-top:6px;min-height:18px}
+  main{padding:8px;display:flex;flex-direction:column;gap:8px}
+  .card{background:#fff;border-radius:10px;padding:10px;box-shadow:0 1px 3px #0002}
+  .code{font-family:monospace;font-size:22px;font-weight:bold;direction:ltr;display:inline-block}
+  .desc{margin:4px 0;font-size:15px}
+  .muted{color:#6b7280;font-size:13px}
+  .warnbox{background:#fef3c7;color:#92400e;border-radius:6px;padding:6px;margin:6px 0;font-size:13px}
+  .editbox{background:#dbeafe;color:#1e3a8a;border-radius:6px;padding:6px;margin:6px 0;font-size:14px;font-weight:bold}
+  #qtyBox{font-size:34px;font-weight:bold;text-align:center;direction:ltr;border:2px solid #2563eb;border-radius:8px;padding:6px;margin:8px 0;min-height:56px;background:#eff6ff}
+  #pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;direction:ltr}
+  #pad button{font-size:24px;padding:12px 0;border-radius:8px;border:1px solid #d1d5db;background:#f9fafb;font-family:inherit}
+  #pad .save{background:#16a34a;color:#fff;border:0;grid-column:span 3;font-size:20px}
+  #pad .del{background:#fee2e2}
+  .row{display:flex;gap:6px;align-items:center}
+  .row input,.fld{flex:1;padding:9px;border:1px solid #d1d5db;border-radius:6px;font-size:16px;font-family:inherit;width:100%}
+  .fld{margin-top:6px}
+  button.small{padding:8px 10px;border-radius:6px;border:1px solid #d1d5db;background:#fff;font-size:14px;font-family:inherit}
+  button.primary{background:#2563eb;color:#fff;border:0}
+  button.danger{background:#dc2626;color:#fff;border:0}
+  ul{list-style:none;margin:0;padding:0}
+  li.item{display:flex;justify-content:space-between;gap:6px;padding:7px 4px;border-bottom:1px solid #eee;align-items:center}
+  li.item .l{flex:1;min-width:0}
+  li.item .l div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  li.done{background:#ecfdf5}
+  .q{font-weight:bold;direction:ltr;min-width:48px;text-align:center}
+  .hidden{display:none!important}
+  #toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:9px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .3s;z-index:20;pointer-events:none}
+  #toast.show{opacity:.92}
+  h3{margin:0 0 6px;font-size:15px}
+  #dlgWrap{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:30;padding:16px}
+  #dlg{background:#fff;border-radius:12px;padding:14px;width:100%;max-width:380px}
+  #dlg .btns{display:flex;gap:8px;justify-content:flex-start;margin-top:12px}
+</style>
+</head>
+<body>
+<header>
+  <span class="pill" id="counterPill" onclick="askCounter()">👤 -</span>
+  <select id="contSel" class="sel"></select>
+  <select id="binSel" class="sel"></select>
+  <span class="pill" id="progress">0/0</span>
+  <span class="pill" id="queuePill">✓ synced</span>
+</header>
+
+<div id="cam" class="hidden">
+  <video id="video" playsinline muted autoplay></video>
+  <div id="guide"></div>
+  <div id="camBtns">
+    <button id="btnPause" onclick="toggleScan()">⏸ توقف</button>
+    <button id="btnTorch" class="hidden" onclick="toggleTorch()">🔦</button>
+  </div>
+  <div id="camStatus"></div>
+</div>
+<div id="photoBar">
+  <button id="photoBtn" onclick="$('photo').click()">📷 اسکن با عکس</button>
+  <div id="photoStatus">در حال آماده‌سازی...</div>
+  <input type="file" id="photo" accept="image/*" capture="environment" class="hidden">
+</div>
+
+<main>
+  <!-- Item card (new count / edit / item not in list) -->
+  <div class="card hidden" id="itemCard">
+    <div class="editbox hidden" id="iEditBox"></div>
+    <div id="iKnown">
+      <div class="row" style="justify-content:space-between">
+        <span class="code" id="iCode"></span>
+        <span class="pill" style="background:#e5e7eb;color:#111" id="iUom"></span>
+      </div>
+      <div class="desc" id="iDesc"></div>
+      <div class="muted" id="iInfo"></div>
+    </div>
+    <div id="iNew" class="hidden">
+      <b>کالای خارج از لیست</b>
+      <input class="fld" id="nCode" placeholder="کد کالا (Material No)" inputmode="numeric" style="direction:ltr;text-align:left">
+      <input class="fld" id="nDesc" placeholder="شرح کالا">
+      <input class="fld" id="nUom" placeholder="واحد (PC, M, KG...)" value="PC" style="direction:ltr;text-align:left">
+    </div>
+    <div class="warnbox hidden" id="iWarn"></div>
+    <div id="qtyBox"></div>
+    <div id="pad">
+      <button>7</button><button>8</button><button>9</button>
+      <button>4</button><button>5</button><button>6</button>
+      <button>1</button><button>2</button><button>3</button>
+      <button>.</button><button>0</button><button class="del">⌫</button>
+      <button class="save" id="saveBtn" onclick="saveItem()">✓ ثبت</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input id="iNote" placeholder="توضیح (اختیاری)">
+      <button class="small" onclick="closeItem()">انصراف</button>
+    </div>
+  </div>
+
+  <!-- Choices from a photo -->
+  <div class="card hidden" id="pickCard">
+    <h3 id="pickTitle">کدام کالا؟</h3>
+    <ul id="pickList"></ul>
+    <div style="margin-top:8px"><button class="small" onclick="hide('pickCard')">بستن</button></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <input id="search" placeholder="جستجوی دستی: کد یا شرح کالا" autocomplete="off">
+      <button class="small" onclick="openNew('')">➕ خارج از لیست</button>
+    </div>
+    <ul id="searchList"></ul>
+  </div>
+
+  <div class="card">
+    <h3 id="binTitle">اقلام این بین</h3>
+    <ul id="binItems"><li class="muted">یک Storage Bin انتخاب کنید یا یک کالا را اسکن کنید.</li></ul>
+  </div>
+
+  <div class="card">
+    <h3>ثبت‌های من (برای اصلاح ✏️ و حذف 🗑)</h3>
+    <ul id="mine"></ul>
+  </div>
+  <div class="muted" style="text-align:center;padding-bottom:20px">
+    <a href="#" onclick="reloadMaster();return false">به‌روزرسانی لیست از شیت</a> ·
+    <a href="#" onclick="buildRes();return false">ساخت گزارش Result</a>
+  </div>
+</main>
+
+<div id="dlgWrap" class="hidden"><div id="dlg">
+  <div id="dlgText"></div>
+  <input class="fld hidden" id="dlgInput">
+  <div class="btns"><button class="small primary" id="dlgOk">تأیید</button><button class="small" id="dlgCancel">انصراف</button></div>
+</div></div>
+<div id="toast"></div>
+
+<script>
+var master = [], byCode = {}, binsMap = {}, totals = {}, mine = [];
+var counter = ls('sc_counter') || '';
+var queue = JSON.parse(ls('sc_queue') || '[]');
+var currentBin = ls('sc_bin') || '';
+var cur = null, qty = '', editing = null;
+var worker = null, scanning = false, busy = false, stream = null, torchOn = false, liveCam = false;
+var justDone = '', justDoneAt = 0;
+var lastRead = '', sameCount = 0, unknownRead = '', unknownCount = 0;
+
+/* server calls: google.script.run inside Apps Script, else JSON POST to the Apps Script web app (SC_API_URL) */
+var API_URL = (new URLSearchParams(location.search)).get('api') || ls('sc_api') || '';
+if (API_URL) ls('sc_api', API_URL);
+function api(fn, args, ok, fail){
+  ok = ok || function(){}; fail = fail || function(){};
+  if (window.google && google.script && google.script.run) { var r = google.script.run.withSuccessHandler(ok).withFailureHandler(fail); r[fn].apply(r, args); return; }
+  fetch(API_URL, {method:'POST', body: JSON.stringify({fn:fn, args:args})})
+    .then(function(r){ return r.json(); })
+    .then(function(j){ if (j.error) fail(new Error(j.error)); else ok(j.result); })
+    .catch(fail);
+}
+function ls(k, v){ try{ if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); }catch(e){ return null; } }
+function $(id){return document.getElementById(id)}
+function hide(id){$(id).classList.add('hidden')}
+function show(id){$(id).classList.remove('hidden')}
+function toast(t){var e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(function(){e.classList.remove('show')},2200)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function beep(){try{navigator.vibrate&&navigator.vibrate(80);var a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator();o.frequency.value=1200;o.connect(a.destination);o.start();o.stop(a.currentTime+0.08)}catch(e){}}
+function status(t){ $('photoStatus').textContent = t; $('camStatus').textContent = t; }
+
+/* in-page dialog (browser prompt/confirm are blocked in this page) */
+function dialog(text, opts, cb){
+  opts = opts || {};
+  $('dlgText').textContent = text;
+  var inp = $('dlgInput');
+  inp.classList.toggle('hidden', !opts.input); inp.value = opts.value || '';
+  $('dlgOk').textContent = opts.ok || 'تأیید';
+  $('dlgOk').className = 'small ' + (opts.danger ? 'danger' : 'primary');
+  show('dlgWrap'); if (opts.input) setTimeout(function(){inp.focus()}, 50);
+  $('dlgOk').onclick = function(){ hide('dlgWrap'); cb(opts.input ? inp.value : true); };
+  $('dlgCancel').onclick = function(){ hide('dlgWrap'); };
+}
+
+/* ---------- master list ---------- */
+function setMaster(rows){
+  master = rows; byCode = {}; binsMap = {};
+  rows.forEach(function(r){
+    var it = {mat:r[0],desc:r[1],uom:r[2],bin:r[3],sloc:r[4],cat:r[5]};
+    (byCode[it.mat] = byCode[it.mat] || []).push(it);
+    (binsMap[it.bin] = binsMap[it.bin] || []).push(it);
+  });
+  fillContainers();
+  renderBin();
+}
+function reloadMaster(){
+  api('getMaster', [], function(res){
+    ls('sc_master', JSON.stringify(res.rows));
+    setMaster(res.rows); toast(res.rows.length+' ردیف لیست بارگذاری شد');
+  }, function(e){toast('خطا: '+e.message)});
+}
+function refreshCounted(){
+  api('getCounted', [counter], function(res){
+    totals = res.totals; mine = res.mine;
+    queue.forEach(function(e){var k=e.mat+'|'+e.bin; totals[k]=(totals[k]||0)+Number(e.qty)});
+    renderBin(); renderMine();
+  });
+}
+function buildRes(){toast('در حال ساخت گزارش...');api('buildResult', [], function(n){toast('Result ساخته شد: '+n+' ردیف')}, function(e){toast('خطا: '+e.message)});}
+
+/* ---------- counter & bin ---------- */
+function askCounter(){
+  dialog('نام شمارنده:', {input:true, value:counter}, function(n){
+    if (n && n.trim()){ counter = n.trim(); ls('sc_counter', counter); }
+    $('counterPill').textContent = '👤 ' + (counter || '-');
+    refreshCounted();
+  });
+}
+/* container (e.g. K56) + bin pickers; bin codes look like K56-06-02 */
+function contOf(b){ return String(b).split('-')[0]; }
+function fillContainers(){
+  var conts = {}; Object.keys(binsMap).forEach(function(b){ if (b) conts[contOf(b)] = 1; });
+  var list = Object.keys(conts).sort(), c = currentBin ? contOf(currentBin) : (list[0] || '');
+  $('contSel').innerHTML = list.map(function(x){return '<option'+(x===c?' selected':'')+'>'+esc(x)+'</option>'}).join('');
+  fillBins(c);
+}
+function fillBins(c){
+  var bins = Object.keys(binsMap).filter(function(b){ return contOf(b)===c; }).sort();
+  $('binSel').innerHTML = '<option value="">— بین —</option>' + bins.map(function(b){
+    var list = binsMap[b], done = list.filter(function(it){return totals[it.mat+'|'+b]!==undefined}).length;
+    return '<option value="'+esc(b)+'"'+(b===currentBin?' selected':'')+'>'+esc(b.slice(c.length+1))+'  ('+done+'/'+list.length+')</option>';
+  }).join('');
+}
+$('contSel').addEventListener('change', function(){ fillBins(this.value); setBin(''); });
+$('binSel').addEventListener('change', function(){ setBin(this.value); });
+function setBin(b){
+  currentBin = b; ls('sc_bin', b);
+  if (b && $('contSel').value !== contOf(b)) { $('contSel').value = contOf(b); }
+  fillBins($('contSel').value);
+  renderBin();
+}
+
+function renderBin(){
+  var list = binsMap[currentBin] || [];
+  var done = list.filter(function(it){return totals[it.mat+'|'+currentBin]!==undefined}).length;
+  $('progress').textContent = done + '/' + list.length;
+  if ($('contSel').value) fillBins($('contSel').value);
+  $('binTitle').textContent = currentBin ? ('اقلام بین ' + currentBin + ' (' + done + ' از ' + list.length + ')') : 'اقلام این بین';
+  if (!currentBin) return;
+  var extra = Object.keys(totals).filter(function(k){var p=k.split('|');return p[1]===currentBin && !list.some(function(it){return it.mat===p[0]})});
+  var sorted = list.slice().sort(function(a,b){
+    var da = totals[a.mat+'|'+currentBin]!==undefined, db = totals[b.mat+'|'+currentBin]!==undefined;
+    return da===db ? (a.mat<b.mat?-1:1) : (da?1:-1);
+  });
+  var html = sorted.map(function(it){
+    var q = totals[it.mat+'|'+currentBin];
+    return '<li class="item'+(q!==undefined?' done':'')+'" onclick="openItem(\''+esc(it.mat)+'\')"><div class="l"><div><b style="direction:ltr;display:inline-block">'+esc(it.mat)+'</b> <span class="muted">'+esc(it.uom)+'</span></div><div class="muted">'+esc(it.desc)+'</div></div><span class="q">'+(q!==undefined?q:'—')+'</span></li>';
+  }).join('');
+  html += extra.map(function(k){var m=k.split('|')[0];return '<li class="item done" onclick="openItem(\''+esc(m)+'\')"><div class="l"><div><b>'+esc(m)+'</b> <span class="pill warn">خارج از لیست بین</span></div></div><span class="q">'+totals[k]+'</span></li>'}).join('');
+  $('binItems').innerHTML = html || '<li class="muted">این بین در لیست نیست.</li>';
+}
+function entryRow(e, queued){
+  return '<li class="item"><div class="l"><div><b>'+esc(e.mat)+'</b> · '+esc(e.bin)+(queued?' <span class="pill warn">در صف ارسال</span>':'')+'</div><div class="muted">'+esc(e.desc)+(e.note?' — '+esc(e.note):'')+'</div></div>'+
+    '<span class="q">'+esc(e.qty)+'</span><button class="small" onclick="editEntry(\''+esc(e.id)+'\')">✏️</button><button class="small" onclick="delEntry(\''+esc(e.id)+'\')">🗑</button></li>';
+}
+function renderMine(){
+  var html = queue.slice().reverse().map(function(e){return entryRow(e, true)}).join('') + mine.map(function(e){return entryRow(e, false)}).join('');
+  $('mine').innerHTML = html || '<li class="muted">هنوز ثبتی ندارید.</li>';
+}
+function findEntry(id){
+  for (var i=0;i<queue.length;i++) if (queue[i].id===id) return {e:queue[i], queued:true};
+  for (i=0;i<mine.length;i++) if (mine[i].id===id) return {e:mine[i], queued:false};
+  return null;
+}
+function delEntry(id){
+  var f = findEntry(id); if (!f) return;
+  dialog('ثبت ' + f.e.mat + ' با تعداد ' + f.e.qty + ' حذف شود؟', {ok:'حذف', danger:true}, function(){
+    if (f.queued){ queue = queue.filter(function(e){return e.id!==id}); persistQueue(); toast('حذف شد'); refreshCounted(); return; }
+    api('deleteCount', [id], function(){toast('حذف شد');refreshCounted()}, function(e){toast('خطا: '+e.message)});
+  });
+}
+function editEntry(id){
+  var f = findEntry(id); if (!f) return;
+  editing = {id:id, queued:f.queued};
+  var e = f.e, list = byCode[e.mat] || [];
+  cur = list[0] || {mat:e.mat, desc:e.desc, uom:e.uom, bin:e.bin, sloc:e.sloc||'', unknown:true};
+  showCard({mode:'edit', entry:e});
+}
+
+/* ---------- item card & keypad ---------- */
+function openItem(mat){
+  editing = null;
+  var list = byCode[mat] || [];
+  var it = list.filter(function(x){return x.bin===currentBin})[0] || list[0];
+  if (!it) { openNew(mat); return; }
+  if (it.bin && it.bin !== currentBin) { if (currentBin) toast('بین عوض شد: ' + it.bin); setBin(it.bin); }
+  cur = it;
+  showCard({mode:'new'});
+}
+function openNew(code){
+  editing = null;
+  cur = {mat:'', desc:'', uom:'PC', bin:currentBin, sloc:'', unknown:true, isNew:true};
+  $('nCode').value = code || ''; $('nDesc').value = ''; $('nUom').value = 'PC';
+  showCard({mode:'unknown'});
+}
+function showCard(o){
+  pauseScan(); hide('pickCard');
+  var isNew = o.mode === 'unknown';
+  $('iKnown').classList.toggle('hidden', isNew); $('iNew').classList.toggle('hidden', !isNew);
+  qty = o.mode === 'edit' ? String(o.entry.qty) : '';
+  $('iNote').value = o.mode === 'edit' ? (o.entry.note || '') : '';
+  $('iEditBox').classList.toggle('hidden', o.mode !== 'edit');
+  $('iEditBox').textContent = o.mode === 'edit' ? ('اصلاح ثبت قبلی (بین ' + o.entry.bin + ')؛ عدد جدید جایگزین عدد قبلی می‌شود') : '';
+  $('saveBtn').textContent = o.mode === 'edit' ? '✓ ذخیره اصلاح' : '✓ ثبت';
+  var w = '';
+  if (!isNew){
+    var list = byCode[cur.mat] || [];
+    $('iCode').textContent = cur.mat; $('iUom').textContent = cur.uom || '-'; $('iDesc').textContent = cur.desc;
+    var already = totals[cur.mat+'|'+currentBin];
+    $('iInfo').textContent = 'بین در لیست: ' + (list.map(function(x){return x.bin}).join('، ') || '-') + (already!==undefined && o.mode!=='edit' ? '  |  قبلاً شمرده شده در این بین: ' + already : '');
+    if (o.mode === 'new'){
+      if (currentBin && list.length && !list.some(function(x){return x.bin===currentBin})) w = 'این کالا در لیست مربوط به بین ' + list[0].bin + ' است، ولی در بین ' + currentBin + ' ثبت می‌شود.';
+      else if (already!==undefined) w = 'این کالا قبلاً در این بین ثبت شده؛ عدد جدید به آن اضافه می‌شود. برای اصلاح، از «ثبت‌های من» ✏️ را بزنید.';
+    }
+  }
+  $('iWarn').textContent = w; $('iWarn').classList.toggle('hidden', !w);
+  renderQty(); show('itemCard');
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+function renderQty(){ $('qtyBox').textContent = qty || '0'; }
+document.querySelectorAll('#pad button:not(.save)').forEach(function(b){
+  b.addEventListener('click', function(){
+    var k = b.textContent;
+    if (k === '⌫') qty = qty.slice(0,-1);
+    else if (k === '.') { if (qty.indexOf('.')<0) qty = (qty||'0') + '.'; }
+    else if (qty.length < 9) qty += k;
+    renderQty();
+  });
+});
+function closeItem(){ if (cur && cur.mat) { justDone = cur.mat; justDoneAt = Date.now(); } hide('itemCard'); cur = null; editing = null; resumeScan(); }
+function saveItem(){
+  if (!cur) return;
+  if (qty === '' || isNaN(Number(qty))) { toast('تعداد را وارد کنید'); return; }
+  if (!counter) { askCounter(); return; }
+  if (cur.isNew){
+    var code = $('nCode').value.trim();
+    if (!code) { toast('کد کالا را وارد کنید'); return; }
+    var known = byCode[code];
+    if (known) { cur = known.filter(function(x){return x.bin===currentBin})[0] || known[0]; }
+    else { cur.mat = code; cur.desc = $('nDesc').value.trim() || '(خارج از لیست)'; cur.uom = $('nUom').value.trim() || 'PC'; }
+  }
+  if (editing){
+    var newQty = Number(qty), note = $('iNote').value;
+    if (editing.queued){
+      queue.forEach(function(e){ if (e.id===editing.id){ e.qty = newQty; e.note = note; } }); persistQueue();
+      toast('اصلاح شد'); refreshCounted(); closeItem(); return;
+    }
+    var id = editing.id;
+    api('updateCount', [id, newQty, note], function(){ toast('اصلاح شد'); refreshCounted(); }, function(e){ toast('خطا: '+e.message); });
+    closeItem(); return;
+  }
+  if (!currentBin) { toast('ابتدا Storage Bin را انتخاب کنید'); return; }
+  var e = {id: Date.now().toString(36)+Math.random().toString(36).slice(2,7), ts: Date.now(), counter: counter,
+    sloc: cur.sloc, bin: currentBin, mat: cur.mat, desc: cur.desc, uom: cur.uom, qty: Number(qty), note: $('iNote').value, inMaster: !cur.unknown};
+  queue.push(e); persistQueue();
+  var k = e.mat+'|'+e.bin; totals[k] = (totals[k]||0) + e.qty;
+  toast('ثبت شد: ' + e.mat + ' = ' + e.qty);
+  renderBin(); renderMine(); flush();
+  closeItem();
+}
+function persistQueue(){ ls('sc_queue', JSON.stringify(queue)); $('queuePill').textContent = queue.length ? ('⏳ ' + queue.length + ' در صف') : '✓ synced'; $('queuePill').classList.toggle('warn', queue.length>0); renderMine(); }
+var flushing = false;
+function flush(){
+  if (flushing || !queue.length) return;
+  flushing = true;
+  var batch = queue.slice(0, 50);
+  api('saveCounts', [batch], function(ids){
+    flushing = false;
+    queue = queue.filter(function(e){return ids.indexOf(e.id)<0}); persistQueue();
+    refreshCounted();
+    if (queue.length) flush();
+  }, function(){ flushing = false; });
+}
+setInterval(flush, 15000);
+
+/* ---------- manual search ---------- */
+$('search').addEventListener('input', function(){
+  var q = this.value.trim(); if (q.length < 2) { $('searchList').innerHTML=''; return; }
+  var ql = q.toLowerCase(), res = [];
+  for (var i=0;i<master.length && res.length<20;i++){ var r=master[i]; if (r[0].indexOf(q)>=0 || String(r[1]).toLowerCase().indexOf(ql)>=0) res.push(r); }
+  var html = res.map(function(r){return '<li class="item" onclick="pickSearch(\''+esc(r[0])+'\')"><div class="l"><div><b>'+esc(r[0])+'</b> · '+esc(r[3])+'</div><div class="muted">'+esc(r[1])+'</div></div></li>'}).join('');
+  html += '<li class="item" onclick="pickNew()"><div class="l">➕ ثبت «'+esc(q)+'» به‌عنوان کالای خارج از لیست</div></li>';
+  $('searchList').innerHTML = html;
+});
+function pickSearch(code){ $('search').value=''; $('searchList').innerHTML=''; openItem(code); }
+function pickNew(){ var q=$('search').value.trim(); $('search').value=''; $('searchList').innerHTML=''; var num=/^\d+$/.test(q); openNew(num?q:''); if(!num) $('nDesc').value=q; }
+
+/* ---------- OCR ---------- */
+function codesIn(text){
+  var out = [];
+  text.split('\n').forEach(function(line){
+    var m = line.replace(/\s+/g,'').match(/5\d{7}/g) || [];
+    m.forEach(function(c){ if (out.indexOf(c)<0) out.push(c) });
+  });
+  return out;
+}
+function hamming(a,b){var d=0;for(var i=0;i<a.length;i++)if(a[i]!==b[i])d++;return d}
+/* bins printed on the label ("Storage Bin: K56-01-02" reads as 560102 with the digit-only OCR) */
+function binsIn(text){
+  var out = [];
+  (text.replace(/[^0-9\n]/g,'').match(/56\d{4}/g) || []).forEach(function(d){
+    var b = 'K56-' + d.slice(2,4) + '-' + d.slice(4,6);
+    if (binsMap[b] && out.indexOf(b)<0) out.push(b);
+  });
+  return out;
+}
+/* map a read code to master codes: exact; else 1-digit-off inside the bins seen on the label or the current bin;
+   else 1-digit-off in the whole list (a single hit is taken, several hits are offered as suggestions) */
+function match(c, hint){
+  if (byCode[c]) return {code:c};
+  var pools = (hint || []).concat(currentBin ? [currentBin] : []);
+  for (var p=0;p<pools.length;p++){
+    var pool = binsMap[pools[p]] || [];
+    for (var j=0;j<pool.length;j++) if (hamming(c, pool[j].mat)===1) return {code:pool[j].mat};
+  }
+  var hits = Object.keys(byCode).filter(function(m){return hamming(c, m)===1});
+  if (hits.length===1) return {code:hits[0]};
+  return {code:null, sugg:hits.slice(0,6)};
+}
+function fix(c, hint){ return match(c, hint).code; }
+/* when no full code was read: a run of 5+ digits that ends (or sits inside) exactly one code of the current bin */
+function partial(text){
+  var pool = binsMap[currentBin] || []; if (!pool.length) return null;
+  var runs = []; text.split('\n').forEach(function(l){ (l.replace(/\s+/g,'').match(/\d{5,8}/g) || []).forEach(function(r){ runs.push(r); }); });
+  for (var i=0;i<runs.length;i++){
+    var hits = pool.filter(function(it){ return it.mat.indexOf(runs[i]) >= 0; });
+    if (hits.length === 1) return hits[0].mat;
+  }
+  return null;
+}
+async function initOCR(){
+  worker = await Tesseract.createWorker('eng', 1);
+  await worker.setParameters({tessedit_char_whitelist:'0123456789', tessedit_pageseg_mode:'11'});
+}
+function drawTo(img, sx, sy, sw, sh, maxW){
+  var scale = Math.min(maxW/sw, 2.5), c = document.createElement('canvas');
+  c.width = Math.round(sw*scale); c.height = Math.round(sh*scale);
+  var ctx = c.getContext('2d'); ctx.filter = 'grayscale(1) contrast(1.3)';
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+
+/* photo: read the whole picture, then overlapping strips at higher zoom if nothing matched */
+$('photo').addEventListener('change', async function(){
+  var f = this.files[0]; if (!f) return; this.value = '';
+  if (!worker) { toast('موتور خواندن هنوز آماده نیست'); return; }
+  $('photoBtn').disabled = true; hide('pickCard');
+  try{
+    var img = await createImageBitmap(f), W = img.width, H = img.height;
+    var known = [], raw = [], sugg = [];
+    var collect = function(text){
+      var hint = binsIn(text);
+      codesIn(text).forEach(function(c){
+        var r = match(c, hint);
+        if (r.code) { if (known.indexOf(r.code)<0) known.push(r.code); }
+        else if (r.sugg.length) r.sugg.forEach(function(x){ if (sugg.indexOf(x)<0) sugg.push(x); });
+        else if (raw.indexOf(c)<0) raw.push(c);
+      });
+    };
+    status('در حال خواندن عکس...');
+    var t1 = (await worker.recognize(drawTo(img, 0, 0, W, H, 1800))).data.text; collect(t1);
+    if (!known.length) { var pm = partial(t1); if (pm) known.push(pm); }
+    if (!known.length){
+      var parts = 4, h = H/parts, ov = h*0.35;
+      for (var i=0;i<parts;i++){
+        status('خواندن دقیق‌تر... ' + (i+1) + ' از ' + parts);
+        var y0 = Math.max(0, i*h - ov), y1 = Math.min(H, (i+1)*h + ov);
+        collect((await worker.recognize(drawTo(img, 0, y0, W, y1-y0, 2400))).data.text);
+      }
+    }
+    status('');
+    var inBin = function(m){ return (binsMap[currentBin]||[]).some(function(x){return x.mat===m}); };
+    known.sort(function(a,b){ var ia = inBin(a), ib = inBin(b); return ia===ib?0:(ia?-1:1); });
+    sugg = sugg.filter(function(x){ return known.indexOf(x)<0; });
+    if (known.length === 1 && !raw.length) { beep(); openItem(known[0]); return; }
+    if (!known.length && !raw.length && !sugg.length) { toast('کدی خوانده نشد؛ نزدیک‌تر و صاف‌تر عکس بگیرید، یا جستجوی دستی'); return; }
+    beep();
+    $('pickTitle').textContent = known.length > 1 ? 'چند کالا در عکس پیدا شد؛ کدام را می‌شمارید؟' : 'کالا را انتخاب کنید';
+    $('pickList').innerHTML = known.map(function(x){var it=byCode[x][0];return '<li class="item" onclick="openItem(\''+esc(x)+'\')"><div class="l"><div><b>'+esc(x)+'</b> · '+esc(it.bin)+'</div><div class="muted">'+esc(it.desc)+'</div></div></li>'}).join('') +
+      sugg.map(function(x){var it=byCode[x][0];return '<li class="item" onclick="openItem(\''+esc(x)+'\')"><div class="l"><div><b>'+esc(x)+'</b> · '+esc(it.bin)+' <span class="pill" style="background:#e5e7eb;color:#111">شاید این؟</span></div><div class="muted">'+esc(it.desc)+'</div></div></li>'}).join('') +
+      raw.map(function(x){return '<li class="item" onclick="openNew(\''+esc(x)+'\')"><div class="l"><div><b>'+esc(x)+'</b> <span class="pill warn">در لیست نیست</span></div><div class="muted">ثبت به‌عنوان کالای خارج از لیست</div></div></li>'}).join('');
+    show('pickCard'); window.scrollTo({top:0, behavior:'smooth'});
+  } catch(e){ toast('خطا در خواندن عکس'); status(''); }
+  finally { $('photoBtn').disabled = false; }
+});
+
+/* ---------- live camera (only where the browser allows it) ---------- */
+async function startCamera(){
+  try{
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
+    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}, audio:false});
+    var v = $('video'); v.srcObject = stream; await v.play();
+    var track = stream.getVideoTracks()[0], caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.torch) show('btnTorch');
+    if (caps.focusMode && caps.focusMode.indexOf('continuous')>=0) track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(function(){});
+    return true;
+  }catch(e){ return false; }
+}
+function toggleTorch(){ var t=stream&&stream.getVideoTracks()[0]; if(!t)return; torchOn=!torchOn; t.applyConstraints({advanced:[{torch:torchOn}]}).catch(function(){}); }
+function pauseScan(){ if (!liveCam) return; scanning = false; $('btnPause').textContent = '▶ ادامه'; $('camStatus').textContent = 'متوقف'; }
+function resumeScan(){ if (!liveCam) return; scanning = true; lastRead=''; sameCount=0; unknownCount=0; $('btnPause').textContent = '⏸ توقف'; $('camStatus').textContent = 'کد ۸ رقمی را داخل کادر سبز بگیرید'; }
+function toggleScan(){ scanning ? pauseScan() : resumeScan(); }
+function grabStrip(){
+  var v = $('video'), vw = v.videoWidth, vh = v.videoHeight; if (!vw) return null;
+  var el = v.getBoundingClientRect(), g = $('guide').getBoundingClientRect();
+  var s = Math.max(el.width/vw, el.height/vh), ox = (el.width - vw*s)/2, oy = (el.height - vh*s)/2;
+  return drawTo(v, (g.left-el.left-ox)/s, (g.top-el.top-oy)/s, g.width/s, g.height/s, 1000);
+}
+async function loop(){
+  if (scanning && worker && !busy) {
+    var c = grabStrip();
+    if (c) { busy = true; try { var tx = (await worker.recognize(c)).data.text; var cs = codesIn(tx); if (!cs.length) { var pm = partial(tx); if (pm) cs = [pm]; } handleRead(cs, binsIn(tx)); } catch(e) {} busy = false; }
+  }
+  setTimeout(loop, 250);
+}
+function handleRead(cands, hint){
+  if (!scanning) return;
+  var m = null, raw = null;
+  for (var i=0;i<cands.length && !m;i++){ m = fix(cands[i], hint); if (!m) raw = cands[i]; }
+  $('guide').classList.toggle('hit', !!(m||raw));
+  if (m && m === justDone && Date.now() - justDoneAt < 6000) { $('camStatus').textContent = 'ثبت شد ✓ — برچسب بعدی'; return; }
+  if (m) {
+    justDone = '';
+    sameCount = (m === lastRead) ? sameCount + 1 : 1; lastRead = m;
+    $('camStatus').textContent = 'خواندن: ' + m;
+    if (sameCount >= 2) { beep(); openItem(m); }
+  } else if (raw) {
+    unknownCount = (raw === unknownRead) ? unknownCount + 1 : 1; unknownRead = raw;
+    if (unknownCount >= 4) { beep(); openNew(raw); }
+  } else sameCount = 0;
+}
+
+/* ---------- boot ---------- */
+(async function(){
+  $('counterPill').textContent = '👤 ' + (counter || '-');
+  persistQueue();
+  if (!API_URL) {
+    await new Promise(function(done){
+      dialog('لینک Web app (Apps Script) را یک بار وارد کنید (آدرسی که آخرش /exec است):', {input:true}, function(v){ API_URL = (v||'').trim(); ls('sc_api', API_URL); done(); });
+    });
+  }
+  var cached = ls('sc_master');
+  if (cached) { try { setMaster(JSON.parse(cached)); } catch(e){} }
+  reloadMaster();
+  if (!counter) askCounter(); else refreshCounted();
+  $('photoBtn').disabled = true;
+  status('بارگذاری موتور خواندن متن...');
+  liveCam = await startCamera();
+  if (liveCam) { show('cam'); $('photoBtn').textContent = '📷 اسکن با عکس (اگر کادر سبز نخواند)'; }
+  try { await initOCR(); } catch(e) { status('بارگذاری موتور خواندن ناموفق بود؛ از جستجوی دستی استفاده کنید'); return; }
+  $('photoBtn').disabled = false;
+  status(liveCam ? '' : 'از برچسب عکس بگیرید؛ از نزدیک بهتر خوانده می‌شود، ولی چند برچسب در یک عکس هم قابل انتخاب است');
+  if (liveCam) { resumeScan(); loop(); }
+  flush();
+})();
+</script>
+</body>
+</html>
