@@ -143,7 +143,8 @@
   </div>
   <div class="muted" style="text-align:center;padding-bottom:20px">
     <a href="#" onclick="reloadMaster();return false">به‌روزرسانی لیست از شیت</a> ·
-    <a href="#" onclick="buildRes();return false">ساخت گزارش Result</a>
+    <a href="#" onclick="buildRes();return false">ساخت گزارش Result</a> ·
+    <a href="#" onclick="shareLink();return false">📤 لینک برای گوشی دیگر</a>
   </div>
 </main>
 
@@ -583,6 +584,13 @@ function handleRead(cands, hint){
   } else sameCount = 0;
 }
 
+function shareLink(){
+  var link = location.origin + location.pathname + '?api=' + encodeURIComponent(API_URL);
+  var copy = function(){ try { navigator.clipboard.writeText(link).then(function(){ toast('لینک کپی شد'); }, function(){}); } catch(e) {} };
+  copy();
+  if (navigator.share) navigator.share({title:'Stock Count', url:link}).catch(function(){});
+  else dialog('این لینک را برای همکار بفرستید:', {input:true, value:link, ok:'کپی'}, copy);
+}
 /* ---------- boot ---------- */
 (async function(){
   $('counterPill').textContent = '👤 ' + (counter || '-');
