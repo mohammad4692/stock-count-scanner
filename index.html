@@ -52,6 +52,7 @@
   li.done{background:#ecfdf5}
   .q{font-weight:bold;direction:ltr;min-width:48px;text-align:center}
   .hidden{display:none!important}
+  #closedBar{background:#dc2626;color:#fff;text-align:center;padding:10px;font-weight:bold;font-size:15px}
   #toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:9px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .3s;z-index:20;pointer-events:none}
   #toast.show{opacity:.92}
   h3{margin:0 0 6px;font-size:15px}
@@ -69,6 +70,7 @@
   <span class="pill" id="queuePill">✓ synced</span>
 </header>
 
+<div id="closedBar" class="hidden"></div>
 <div id="cam" class="hidden">
   <video id="video" playsinline muted autoplay></video>
   <div id="guide"></div>
@@ -160,7 +162,7 @@ var master = [], byCode = {}, binsMap = {}, totals = {}, mine = [];
 var counter = ls('sc_counter') || '';
 var queue = JSON.parse(ls('sc_queue') || '[]');
 var currentBin = ls('sc_bin') || '';
-var cur = null, qty = '', editing = null, freshQty = false;
+var cur = null, qty = '', editing = null, freshQty = false, countClosed = false;
 var worker = null, scanning = false, busy = false, stream = null, torchOn = false, liveCam = false;
 var justDone = '', justDoneAt = 0;
 var lastRead = '', sameCount = 0, unknownRead = '', unknownCount = 0;
@@ -213,6 +215,7 @@ function reloadMaster(){
   api('getMaster', [], function(res){
     ls('sc_master', JSON.stringify(res.rows));
     setMaster(res.rows); toast(res.rows.length+' ردیف لیست بارگذاری شد');
+    if (res.open !== undefined) setClosed(!res.open, res.msg);
   }, function(e){toast('خطا: '+e.message)});
 }
 function refreshCounted(){
@@ -222,6 +225,16 @@ function refreshCounted(){
     renderBin(); renderMine();
   });
 }
+function setClosed(isClosed, msg){
+  countClosed = !!isClosed;
+  $('closedBar').textContent = '⛔ ' + (msg || 'شمارش فعلاً بسته است') + ' — ثبت انجام نمی‌شود';
+  $('closedBar').classList.toggle('hidden', !countClosed);
+}
+function checkStatus(){
+  api('getStatus', [], function(st){ setClosed(!st.open, st.msg); if (!countClosed) flush(); }, function(){ /* old server without the switch: treat as open */ });
+}
+setInterval(checkStatus, 60000);
+function blocked(){ if (countClosed) { toast('شمارش بسته است'); return true; } return false; }
 function buildRes(){toast('در حال ساخت گزارش...');api('buildResult', [], function(n){toast('Result ساخته شد: '+n+' ردیف')}, function(e){toast('خطا: '+e.message)});}
 
 /* ---------- counter & bin ---------- */
@@ -301,11 +314,12 @@ function findEntry(id){
   return null;
 }
 function delEntry(id){
+  if (blocked()) return;
   var f = findEntry(id); if (!f) return;
   dialog('ثبت ' + f.e.mat + ' با تعداد ' + f.e.qty + ' حذف شود؟', {ok:'حذف', danger:true}, function(){
     forgetId(id);
     if (f.queued){ queue = queue.filter(function(e){return e.id!==id}); persistQueue(); toast('حذف شد'); refreshCounted(); return; }
-    api('deleteCount', [id], function(){toast('حذف شد');refreshCounted()}, function(e){toast('خطا: '+e.message)});
+    api('deleteCount', [id], function(){toast('حذف شد');refreshCounted()}, function(e){ if (/CLOSED/.test(e.message)) setClosed(true, e.message.replace(/^.*CLOSED:\s*/, '')); toast('خطا: '+e.message); });
   });
 }
 function editEntry(id){
@@ -373,6 +387,7 @@ document.querySelectorAll('#pad button:not(.save)').forEach(function(b){
 function closeItem(){ if (cur && cur.mat) { justDone = cur.mat; justDoneAt = Date.now(); } hide('itemCard'); cur = null; editing = null; resumeScan(); }
 function saveItem(){
   if (!cur) return;
+  if (blocked()) return;
   if (qty === '' || isNaN(Number(qty))) { toast('تعداد را وارد کنید'); return; }
   if (!counter) { askCounter(); return; }
   if (cur.isNew){
@@ -398,7 +413,7 @@ function saveItem(){
         forgetId(id);
         var ne = {id: Date.now().toString(36)+Math.random().toString(36).slice(2,7), ts: Date.now(), counter: counter, sloc: item.sloc, bin: bin, mat: item.mat, desc: item.desc, uom: item.uom, qty: newQty, note: note, inMaster: !item.unknown};
         queue.push(ne); persistQueue(); myEnts[ne.mat+'|'+ne.bin] = {id:ne.id, qty:ne.qty, note:ne.note}; saveMyEnts(); flush(); toast('ثبت شد');
-      } else toast('خطا: '+e.message);
+      } else { if (/CLOSED/.test(e.message)) setClosed(true, e.message.replace(/^.*CLOSED:\s*/, '')); toast('خطا: '+e.message); }
     });
     closeItem(); return;
   }
@@ -415,7 +430,7 @@ function saveItem(){
 function persistQueue(){ ls('sc_queue', JSON.stringify(queue)); $('queuePill').textContent = queue.length ? ('⏳ ' + queue.length + ' در صف') : '✓ synced'; $('queuePill').classList.toggle('warn', queue.length>0); renderMine(); }
 var flushing = false;
 function flush(){
-  if (flushing || !queue.length) return;
+  if (flushing || !queue.length || countClosed) return;
   flushing = true;
   var batch = queue.slice(0, 50);
   api('saveCounts', [batch], function(ids){
@@ -423,7 +438,7 @@ function flush(){
     queue = queue.filter(function(e){return ids.indexOf(e.id)<0}); persistQueue();
     refreshCounted();
     if (queue.length) flush();
-  }, function(){ flushing = false; });
+  }, function(e){ flushing = false; if (e && /CLOSED/.test(e.message)) setClosed(true, e.message.replace(/^.*CLOSED:\s*/, '')); });
 }
 setInterval(flush, 15000);
 
