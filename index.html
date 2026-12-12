@@ -52,6 +52,11 @@
   li.done{background:#ecfdf5}
   .q{font-weight:bold;direction:ltr;min-width:48px;text-align:center}
   .hidden{display:none!important}
+  .abc{display:inline-block;min-width:22px;text-align:center;border-radius:5px;padding:1px 6px;font-size:12px;font-weight:bold;color:#fff;background:#9ca3af}
+  .abc.A{background:#dc2626}.abc.B{background:#ea580c}.abc.C{background:#6b7280}
+  #iSys{margin-top:6px;font-size:15px}
+  #iDiff{text-align:center;font-weight:bold;font-size:15px;min-height:20px}
+  .sysq{color:#374151;font-size:12px;white-space:nowrap}
   #closedBar{background:#dc2626;color:#fff;text-align:center;padding:10px;font-weight:bold;font-size:15px}
   #toast{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:9px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .3s;z-index:20;pointer-events:none}
   #toast.show{opacity:.92}
@@ -92,11 +97,12 @@
     <div class="editbox hidden" id="iEditBox"></div>
     <div id="iKnown">
       <div class="row" style="justify-content:space-between">
-        <span class="code" id="iCode"></span>
+        <span><span class="code" id="iCode"></span> <span id="iAbc"></span></span>
         <span class="pill" style="background:#e5e7eb;color:#111" id="iUom"></span>
       </div>
       <div class="desc" id="iDesc"></div>
       <div class="muted" id="iInfo"></div>
+      <div id="iSys"></div>
     </div>
     <div id="iNew" class="hidden">
       <b>کالای خارج از لیست</b>
@@ -106,6 +112,7 @@
     </div>
     <div class="warnbox hidden" id="iWarn"></div>
     <div id="qtyBox"></div>
+    <div id="iDiff"></div>
     <div id="pad">
       <button>7</button><button>8</button><button>9</button>
       <button>4</button><button>5</button><button>6</button>
@@ -204,7 +211,7 @@ function dialog(text, opts, cb){
 function setMaster(rows){
   master = rows; byCode = {}; binsMap = {};
   rows.forEach(function(r){
-    var it = {mat:r[0],desc:r[1],uom:r[2],bin:r[3],sloc:r[4],cat:r[5]};
+    var it = {mat:r[0],desc:r[1],uom:r[2],bin:r[3],sloc:r[4],cat:r[5],sys:(r[6]===undefined?'':r[6])};
     (byCode[it.mat] = byCode[it.mat] || []).push(it);
     (binsMap[it.bin] = binsMap[it.bin] || []).push(it);
   });
@@ -235,6 +242,8 @@ function checkStatus(){
 }
 setInterval(checkStatus, 60000);
 function blocked(){ if (countClosed) { toast('شمارش بسته است'); return true; } return false; }
+function abc(cat){ cat = String(cat||'').trim().toUpperCase(); return cat ? '<span class="abc '+esc(cat)+'">'+esc(cat)+'</span>' : ''; }
+function hasSys(it){ return it && it.sys !== '' && it.sys !== null && it.sys !== undefined && !isNaN(Number(it.sys)); }
 function buildRes(){toast('در حال ساخت گزارش...');api('buildResult', [], function(n){toast('Result ساخته شد: '+n+' ردیف')}, function(e){toast('خطا: '+e.message)});}
 
 /* ---------- counter & bin ---------- */
@@ -283,7 +292,7 @@ function renderBin(){
   });
   var html = sorted.map(function(it){
     var q = totals[it.mat+'|'+currentBin];
-    return '<li class="item'+(q!==undefined?' done':'')+'" onclick="openItem(\''+esc(it.mat)+'\')"><div class="l"><div><b style="direction:ltr;display:inline-block">'+esc(it.mat)+'</b> <span class="muted">'+esc(it.uom)+'</span></div><div class="muted">'+esc(it.desc)+'</div></div><span class="q">'+(q!==undefined?q:'—')+'</span></li>';
+    return '<li class="item'+(q!==undefined?' done':'')+'" onclick="openItem(\''+esc(it.mat)+'\')"><div class="l"><div><b style="direction:ltr;display:inline-block">'+esc(it.mat)+'</b> '+abc(it.cat)+' <span class="muted">'+esc(it.uom)+'</span>'+(hasSys(it)?' <span class="sysq">سیستم: '+esc(it.sys)+'</span>':'')+'</div><div class="muted">'+esc(it.desc)+'</div></div><span class="q">'+(q!==undefined?q:'—')+'</span></li>';
   }).join('');
   html += extra.map(function(k){var m=k.split('|')[0];return '<li class="item done" onclick="openItem(\''+esc(m)+'\')"><div class="l"><div><b>'+esc(m)+'</b> <span class="pill warn">خارج از لیست بین</span></div></div><span class="q">'+totals[k]+'</span></li>'}).join('');
   $('binItems').innerHTML = html || '<li class="muted">این بین در لیست نیست.</li>';
@@ -362,6 +371,8 @@ function showCard(o){
     var list = byCode[cur.mat] || [];
     $('iCode').textContent = cur.mat; $('iUom').textContent = cur.uom || '-'; $('iDesc').textContent = cur.desc;
     var already = totals[cur.mat+'|'+currentBin];
+    $('iAbc').innerHTML = abc(cur.cat);
+    $('iSys').innerHTML = hasSys(cur) ? 'موجودی سیستم: <b style="direction:ltr;display:inline-block">' + esc(cur.sys) + '</b> ' + esc(cur.uom||'') : '';
     $('iInfo').textContent = 'بین در لیست: ' + (list.map(function(x){return x.bin}).join('، ') || '-') + (already!==undefined && o.mode!=='edit' ? '  |  قبلاً شمرده شده در این بین: ' + already : '');
     if (o.mode === 'new'){
       if (currentBin && list.length && !list.some(function(x){return x.bin===currentBin})) w = 'این کالا در لیست مربوط به بین ' + list[0].bin + ' است، ولی در بین ' + currentBin + ' ثبت می‌شود.';
@@ -372,7 +383,15 @@ function showCard(o){
   renderQty(); show('itemCard');
   window.scrollTo({top:0, behavior:'smooth'});
 }
-function renderQty(){ $('qtyBox').textContent = qty || '0'; }
+function renderQty(){
+  $('qtyBox').textContent = qty || '0';
+  var d = $('iDiff'); d.textContent = ''; d.style.color = '';
+  if (cur && !cur.isNew && hasSys(cur) && qty !== '' && !isNaN(Number(qty))) {
+    var diff = Math.round((Number(qty) - Number(cur.sys)) * 1000) / 1000;
+    d.innerHTML = diff === 0 ? '✓ برابر با سیستم' : ('مغایرت با سیستم: <bdi dir="ltr">' + (diff > 0 ? '+' : '') + diff + '</bdi>');
+    d.style.color = diff === 0 ? '#16a34a' : '#dc2626';
+  }
+}
 document.querySelectorAll('#pad button:not(.save)').forEach(function(b){
   b.addEventListener('click', function(){
     var k = b.textContent;
@@ -447,7 +466,7 @@ $('search').addEventListener('input', function(){
   var q = this.value.trim(); if (q.length < 2) { $('searchList').innerHTML=''; return; }
   var res = [];
   for (var i=0;i<master.length && res.length<20;i++){ var r=master[i]; if (r[0].indexOf(q)>=0) res.push(r); }
-  var html = res.map(function(r){return '<li class="item" onclick="pickSearch(\''+esc(r[0])+'\')"><div class="l"><div><b>'+esc(r[0])+'</b> · '+esc(r[3])+'</div><div class="muted">'+esc(r[1])+'</div></div></li>'}).join('');
+  var html = res.map(function(r){return '<li class="item" onclick="pickSearch(\''+esc(r[0])+'\')"><div class="l"><div><b>'+esc(r[0])+'</b> '+abc(r[5])+' · '+esc(r[3])+'</div><div class="muted">'+esc(r[1])+'</div></div></li>'}).join('');
   html += '<li class="item" onclick="pickNew()"><div class="l">➕ ثبت «'+esc(q)+'» به‌عنوان کالای خارج از لیست</div></li>';
   $('searchList').innerHTML = html;
 });
